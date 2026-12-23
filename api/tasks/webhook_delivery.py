@@ -208,6 +208,8 @@ async def _build_headers(delivery: WebhookDeliveryModel, attempt: int) -> dict:
             headers[key] = value
 
     # Stable idempotency signal so the receiver can dedupe retried deliveries.
+    if not any(key.lower() == "idempotency-key" for key in headers):
+        headers["Idempotency-Key"] = str(delivery.delivery_uuid)
     headers["X-Acuity-Delivery-Id"] = delivery.delivery_uuid
     headers["X-Acuity-Workflow-Run-Id"] = str(delivery.workflow_run_id)
     headers["X-Acuity-Delivery-Attempt"] = str(attempt)

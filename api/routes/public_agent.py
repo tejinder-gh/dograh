@@ -6,7 +6,7 @@ external systems to programmatically trigger phone calls.
 
 import random
 from dataclasses import dataclass
-from typing import Awaitable, Callable, Optional
+from typing import Awaitable, Callable, Literal, Optional
 
 from fastapi import APIRouter, Header, HTTPException
 from loguru import logger
@@ -19,6 +19,9 @@ from api.schemas.model_connections import ModelConfigurationOverride
 from api.services.call_concurrency import (
     CallConcurrencyLimitError,
     call_concurrency,
+)
+from api.services.compliance.calling_controls import (
+    validate_outbound_call_compliance,
 )
 from api.services.quota_service import authorize_workflow_run_start
 from api.services.telephony.factory import get_telephony_provider_by_id
@@ -46,6 +49,10 @@ class TriggerCallRequest(BaseModel):
     # Optional active caller ID in the resolved telephony configuration.
     from_phone_number_id: int | None = None
     model_overrides: ModelConfigurationOverride | None = None
+    # Defaults to the stricter rules: callers must state that a call is not marketing.
+    call_type: Literal["marketing", "transactional"] = "marketing"
+    # IANA timezone of the person called. Without it the area code is used as a hint.
+    recipient_timezone: str | None = None
 
 
 class TriggerCallResponse(BaseModel):
@@ -241,6 +248,26 @@ async def _execute_resolved_target(
         if not phone_row or not phone_row.is_active:
             raise HTTPException(status_code=400, detail="from_phone_number_not_found")
         from_number = phone_row.address_normalized
+
+    # Same suppression, calling-hours and marketing checks as campaigns, before a
+    # run is created or a call slot is taken.
+    allowed, error_code, error_message = await validate_outbound_call_compliance(
+        organization_id=target.organization_id,
+        phone_number=request.phone_number,
+        call_type=request.call_type,
+        recipient_timezone=request.recipient_timezone,
+    )
+    if not allowed:
+        logger.warning(
+            f"[Compliance] Blocked public API call for organization "
+            f"{target.organization_id}: {error_code} - {error_message}"
+        )
+        raise HTTPException(
+            status_code=400
+            if error_code in ("unverified_recipient_timezone", "invalid_timezone")
+            else 403,
+            detail=error_code,
+        )
 
     # 7. Determine the workflow run mode based on provider type
     workflow_run_mode = provider.PROVIDER_NAME

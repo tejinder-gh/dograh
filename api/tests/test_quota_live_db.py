@@ -9,11 +9,19 @@ Validates subscription enforcement against real PostgreSQL tables:
 """
 
 import datetime
+import os
 import uuid
+
 import pytest
-from sqlalchemy import text
+
 from api.db import db_client
 from api.services.quota_service import check_business_organization_quota
+
+# These need a database with the business_ext schema and a prepared organization.
+pytestmark = pytest.mark.skipif(
+    os.getenv("ACUITY_QUOTA_DB_TESTS") != "1",
+    reason="Set ACUITY_QUOTA_DB_TESTS=1 with a prepared, disposable database.",
+)
 
 
 @pytest.mark.asyncio

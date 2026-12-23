@@ -92,9 +92,9 @@ To maintain Staff Engineer integrity, the system state is explicitly segmented i
 - **External Third-Party Calendar Sync:**
   - *Current Status:* Internal calendar scheduling, localized timezone conversion, and collision prevention operational in PostgreSQL.
   - *Next Milestone:* Bi-directional Google Calendar / Cal.com OAuth API synchronization (scheduled for post-pilot Stage C).
-- **CRTC National DNCL Subscription & Scrubbing:**
+- **Prior Express Consent for AI-Voice Marketing in Canada:**
   - *Current Status:* Outbound telemarketing calls targeting Canadian phone numbers are strictly blocked with `canadian_outbound_marketing_disabled`.
-  - *Next Milestone:* Enterprise subscription to the Canadian National DNCL operator and automated 31-day list scrubbing pipeline.
+  - *Next Milestone:* Record and check prior express consent per number. The CRTC ADAD Rules (UTR Part IV) require it for calls with a synthesized voice, business numbers included. A National DNCL subscription is a separate obligation and must not be used to lift this block.
 
 ### C. Untested Deployment Claims (Explicitly Excluded from Production Claims)
 - **Multi-Region Carrier Failover:** Telephony failover across geographic carrier nodes has been tested in single-region container environments; global multi-region routing has not undergone live latency chaos testing.
@@ -163,7 +163,7 @@ All 10 Business API integration test suites were executed against the isolated l
 | **Recipient Timezone Resolution** | Compliance | **VERIFIED** | `timezone_resolver.py` + 17 tests in `test_compliance_controls.py` | Distinguishes verified IANA tz from area codes |
 | **Safe Harbor Multi-TZ NPA Intersection** | Compliance | **VERIFIED** | Tested with multi-timezone NPA 208 (Mountain/Pacific); requires legal window across all candidate timezones | Blocks dialing if outside hours in ANY candidate tz |
 | **Ported / VoIP Number Gating** | Compliance | **VERIFIED** | Unit tests reject unverified ported/VoIP numbers without verified recipient timezone | Requires verified contact IANA tz |
-| **Canadian Outbound Marketing Gating** | Compliance | **VERIFIED** | Unit tests reject Canadian marketing calls with HTTP 403 `canadian_outbound_marketing_disabled` | Disabled pending National DNCL subscription |
+| **Canadian Outbound Marketing Gating** | Compliance | **VERIFIED** | Unit tests reject Canadian marketing calls with HTTP 403 `canadian_outbound_marketing_disabled` | Disabled until prior express consent is recorded per number |
 | **Admin Session Security** | Auth / Platform | **VERIFIED** | 5 Vitest tests (`admin/session/route.test.ts`) | Restricted to verified superusers |
 | **Internal Signed Assertions** | Inter-service | **VERIFIED** | Vitest suite (`business-auth.test.ts`); SHA-256 nonces | Shared HMAC secret >= 32 chars |
 | **Telephony WebSocket Auth** | Carrier / Media | **VERIFIED** | 32 Pytest tests (`test_ws_auth.py`); atomic CAS run state | Token bound to call run; CAS atomic |

@@ -12,6 +12,7 @@ from pipecat.utils.enums import EndTaskReason
 from api.db.models import OrganizationModel, UserModel, organization_users_association
 from api.schemas.ai_model_configuration import EffectiveAIModelConfiguration
 from api.services.pipecat.pre_call_fetch import PreCallFetchResult
+from api.services.quota_service import QuotaCheckResult
 from api.services.workflow.run_creation import prepare_workflow_run_inputs
 from api.services.workflow.text_chat_runner import (
     _deserialize_text_chat_checkpoint_messages,
@@ -27,6 +28,16 @@ from api.tasks.function_names import FunctionNames
 from api.tests.integrations._run_pipeline_helpers import USER_CONFIGURATION
 from api.tests.support.model_catalog import seed_default_model_configuration
 from pipecat.tests import MockLLMService
+
+
+@pytest.fixture(autouse=True)
+def organization_has_quota():
+    """These tests are about chat turns. test_quota_service.py covers the quota."""
+    with patch(
+        "api.services.quota_service.check_business_organization_quota",
+        new=AsyncMock(return_value=QuotaCheckResult(has_quota=True)),
+    ):
+        yield
 
 
 def _log_texts(logs: dict | None, event_type: str) -> list[str]:

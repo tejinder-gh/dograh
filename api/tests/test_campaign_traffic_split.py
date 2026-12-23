@@ -23,6 +23,16 @@ from api.tests.conftest import DEFAULT_WORKFLOW_DEFINITION
 setup_call = fixtures.setup_call
 
 
+@pytest.fixture(autouse=True)
+def compliance_allows_calls():
+    """These tests are about dialing. test_compliance_controls.py covers the checks."""
+    with patch(
+        "api.services.compliance.calling_controls.validate_outbound_call_compliance",
+        new=AsyncMock(return_value=(True, "", "")),
+    ):
+        yield
+
+
 def request(weights=(50, 50)):
     return TrafficSplitRequest(
         variants=[
