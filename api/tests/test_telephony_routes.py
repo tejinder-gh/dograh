@@ -12,6 +12,16 @@ from api.services.auth.depends import get_user
 from api.services.call_concurrency import CallConcurrencyLimitError
 
 
+@pytest.fixture(autouse=True)
+def compliance_allows_calls():
+    """These tests are about dialing. test_compliance_controls.py covers the checks."""
+    with patch(
+        "api.services.compliance.calling_controls.validate_outbound_call_compliance",
+        new=AsyncMock(return_value=(True, "", "")),
+    ):
+        yield
+
+
 def _make_test_app() -> FastAPI:
     app = FastAPI()
     app.include_router(router)

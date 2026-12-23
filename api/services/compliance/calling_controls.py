@@ -5,7 +5,9 @@ Enforces:
 2. Canadian CRTC Unsolicited Telecommunications Rules (UTR):
    - Weekdays: 9:00 AM - 9:30 PM local recipient time.
    - Weekends: 10:00 AM - 6:00 PM local recipient time.
-   - Outbound marketing prohibited pending verified National DNCL operator subscription.
+   - AI-voice marketing prohibited: the ADAD Rules (UTR Part IV) require the called
+     party's prior express consent, business numbers included. A National DNCL
+     subscription is a separate obligation and does not lift this block.
 3. Organization DNC / Suppression list verification (fail-closed on DB error).
 4. Dual-party recording consent requirements.
 """
@@ -14,17 +16,17 @@ from __future__ import annotations
 
 import datetime
 import re
-from zoneinfo import ZoneInfo
 from typing import Optional, Tuple
+from zoneinfo import ZoneInfo
+
 from loguru import logger
 
 from api.db import db_client
 from api.services.compliance.timezone_resolver import (
+    RecipientLocationContext,
     resolve_recipient_location,
     validate_iana_timezone,
-    RecipientLocationContext,
 )
-
 
 # Standard US TCPA calling window: 8:00 AM to 9:00 PM recipient local time
 DEFAULT_CALLING_START_HOUR = 8
@@ -89,6 +91,15 @@ def is_within_crtc_hours(
     return start_t <= t <= end_t
 
 
+def _phone_match_key(phone_number: str) -> str:
+    """Digits used to compare numbers, so formatting cannot hide a suppressed contact.
+
+    North American numbers compare on 10 digits, with or without the leading 1.
+    """
+    digits = re.sub(r"[^0-9]", "", phone_number)
+    return digits[1:] if len(digits) == 11 and digits.startswith("1") else digits
+
+
 async def is_phone_suppressed(
     organization_id: int,
     phone_number: str,
@@ -98,15 +109,25 @@ async def is_phone_suppressed(
         return True
 
     clean_phone = phone_number.strip()
+    match_key = _phone_match_key(clean_phone)
 
     try:
         rows = await db_client.execute_raw_query(
-            """
+            r"""
             SELECT c.id, c.status, c.tags
             FROM business_ext.contacts c
             INNER JOIN business_ext.organization_mappings om ON om.business_tenant_id = c.tenant_id
             WHERE om.acuity_organization_id = :org_id
-              AND c.phone = :phone
+              AND (
+                c.phone = :phone
+                OR (
+                  :phone_key <> ''
+                  AND regexp_replace(
+                        regexp_replace(c.phone, '[^0-9]', '', 'g'),
+                        '^1([0-9]{10})$', '\1'
+                      ) = :phone_key
+                )
+              )
               AND (
                 c.status IN ('closed')
                 OR 'dnc' = ANY(c.tags)
@@ -115,7 +136,7 @@ async def is_phone_suppressed(
               )
             LIMIT 1;
             """,
-            {"org_id": organization_id, "phone": clean_phone},
+            {"org_id": organization_id, "phone": clean_phone, "phone_key": match_key},
         )
         if rows:
             logger.warning(
@@ -149,7 +170,8 @@ async def validate_outbound_call_compliance(
        - Rejects unverified recipient timezones (denies calls when time cannot be established).
        - Flags ported / VoIP numbers as unresolvable without verified profile timezone.
     3. Canadian CRTC restrictions:
-       - Outbound telemarketing disabled pending National DNCL subscription
+       - AI-voice telemarketing disabled until prior express consent can be recorded
+         and checked per number (ADAD Rules); DNCL subscription does not lift it
        - Specific CRTC calling hours (Weekdays 9:00 AM - 9:30 PM, Weekends 10:00 AM - 6:00 PM)
     4. US TCPA calling hours (8:00 AM - 9:00 PM)
     
@@ -186,7 +208,7 @@ async def validate_outbound_call_compliance(
         return (
             False,
             "canadian_outbound_marketing_disabled",
-            "Outbound telemarketing to Canadian numbers is disabled pending CRTC National DNCL subscription and list scrubbing integration.",
+            "AI-voice telemarketing to Canadian numbers is disabled: CRTC ADAD Rules require the called party's prior express consent, including for business numbers. A National DNCL subscription does not replace that consent.",
         )
 
     # 4. Legal Calling Window Evaluation (Safe Harbor Intersection across all candidate timezones)

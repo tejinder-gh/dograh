@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -11,6 +12,11 @@ from api.services.managed_model_services import MPS_CORRELATION_ID_CONTEXT_KEY
 from api.services.quota_service import QuotaCheckResult
 
 _UNSET = object()
+
+
+def _days_from_now(days: int) -> str:
+    """Billing dates relative to today, so these tests do not expire."""
+    return (datetime.now(UTC) + timedelta(days=days)).isoformat()
 
 
 @pytest.fixture(autouse=True)
@@ -1379,8 +1385,8 @@ async def test_quota_service_blocks_suspended_organization(monkeypatch):
         "included_minutes": 250,
         "bonus_minutes": 0,
         "concurrency_limit": 2,
-        "current_period_start": "2026-11-01T00:00:00Z",
-        "current_period_end": "2026-12-01T00:00:00Z",
+        "current_period_start": _days_from_now(-10),
+        "current_period_end": _days_from_now(20),
         "plan_id": "starter",
         "supports_byok": False,
         "additional_minute_rate_cents": 22,
@@ -1408,8 +1414,8 @@ async def test_quota_service_blocks_byok_on_starter_plan(monkeypatch):
         "included_minutes": 250,
         "bonus_minutes": 0,
         "concurrency_limit": 2,
-        "current_period_start": "2026-11-01T00:00:00Z",
-        "current_period_end": "2026-12-01T00:00:00Z",
+        "current_period_start": _days_from_now(-10),
+        "current_period_end": _days_from_now(20),
         "plan_id": "starter",
         "supports_byok": False,
         "additional_minute_rate_cents": 22,
@@ -1437,8 +1443,8 @@ async def test_quota_service_blocks_exceeded_concurrency(monkeypatch):
         "included_minutes": 250,
         "bonus_minutes": 0,
         "concurrency_limit": 2,
-        "current_period_start": "2026-11-01T00:00:00Z",
-        "current_period_end": "2026-12-01T00:00:00Z",
+        "current_period_start": _days_from_now(-10),
+        "current_period_end": _days_from_now(20),
         "plan_id": "starter",
         "supports_byok": True,
         "additional_minute_rate_cents": 22,
@@ -1466,8 +1472,8 @@ async def test_quota_service_blocks_exhausted_monthly_minutes(monkeypatch):
         "included_minutes": 250,
         "bonus_minutes": 50,
         "concurrency_limit": 5,
-        "current_period_start": "2026-11-01T00:00:00Z",
-        "current_period_end": "2026-12-01T00:00:00Z",
+        "current_period_start": _days_from_now(-10),
+        "current_period_end": _days_from_now(20),
         "plan_id": "professional",
         "supports_byok": True,
         "additional_minute_rate_cents": 18,
@@ -1495,8 +1501,8 @@ async def test_quota_service_authorizes_valid_professional_run(monkeypatch):
         "included_minutes": 1000,
         "bonus_minutes": 0,
         "concurrency_limit": 5,
-        "current_period_start": "2026-11-01T00:00:00Z",
-        "current_period_end": "2026-12-01T00:00:00Z",
+        "current_period_start": _days_from_now(-10),
+        "current_period_end": _days_from_now(20),
         "plan_id": "professional",
         "supports_byok": True,
         "additional_minute_rate_cents": 18,
@@ -1539,8 +1545,8 @@ async def test_quota_service_blocks_zero_minute_allocation(monkeypatch):
         "included_minutes": 0,
         "bonus_minutes": 0,
         "concurrency_limit": 2,
-        "current_period_start": "2026-11-01T00:00:00Z",
-        "current_period_end": "2026-12-01T00:00:00Z",
+        "current_period_start": _days_from_now(-10),
+        "current_period_end": _days_from_now(20),
         "plan_id": "starter",
         "supports_byok": False,
         "additional_minute_rate_cents": 25,
@@ -1595,8 +1601,8 @@ async def test_quota_service_blocks_future_subscription_period(monkeypatch):
         "included_minutes": 500,
         "bonus_minutes": 0,
         "concurrency_limit": 2,
-        "current_period_start": "2026-12-01T00:00:00Z",  # Future period!
-        "current_period_end": "2027-01-01T00:00:00Z",
+        "current_period_start": _days_from_now(10),  # Future period!
+        "current_period_end": _days_from_now(40),
         "plan_id": "starter",
         "supports_byok": False,
         "additional_minute_rate_cents": 25,

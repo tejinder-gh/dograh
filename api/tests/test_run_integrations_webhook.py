@@ -674,3 +674,32 @@ async def test_deliver_webhook_delivered_but_record_failure_does_not_dead_letter
     db.mark_webhook_delivery_succeeded.assert_awaited_once()
     db.mark_webhook_delivery_dead_letter.assert_not_called()
     db.schedule_webhook_delivery_retry.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("custom_headers", "expected"),
+    [
+        (None, {"Idempotency-Key": "delivery-1"}),
+        (
+            [{"key": "idempotency-key", "value": "mine"}],
+            {"idempotency-key": "mine"},
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_build_headers_sends_one_stable_idempotency_key(custom_headers, expected):
+    from api.tasks.webhook_delivery import _build_headers
+
+    delivery = SimpleNamespace(
+        id=1,
+        delivery_uuid="delivery-1",
+        credential_uuid=None,
+        organization_id=11,
+        webhook_name="TSC",
+        workflow_run_id=5,
+        custom_headers=custom_headers,
+    )
+    for attempt in (1, 2):
+        headers = await _build_headers(delivery, attempt)
+        sent = {k: v for k, v in headers.items() if k.lower() == "idempotency-key"}
+        assert sent == expected

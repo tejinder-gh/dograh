@@ -387,6 +387,7 @@ class KnowledgeBaseClient(BaseDBClient):
             where_conditions = [
                 "c.organization_id = $2",
                 "d.is_active = true",
+                "c.embedding IS NOT NULL",
             ]
             params = [
                 None,
@@ -421,21 +422,37 @@ class KnowledgeBaseClient(BaseDBClient):
 
             # Build the complete SQL query
             where_clause = " AND ".join(where_conditions)
+            # Rank every chunk in scope. The ivfflat index would read one of its 100
+            # lists and filter by organization afterwards, which drops results for
+            # small accounts; materializing the scope first keeps it out of the plan.
             query_sql = f"""
+                WITH scoped AS MATERIALIZED (
+                    SELECT
+                        c.id,
+                        c.document_id,
+                        c.chunk_text,
+                        c.contextualized_text,
+                        c.chunk_metadata,
+                        c.chunk_index,
+                        d.filename,
+                        d.document_uuid,
+                        c.embedding <=> $1::vector as distance
+                    FROM knowledge_base_chunks c
+                    JOIN knowledge_base_documents d ON c.document_id = d.id
+                    WHERE {where_clause}
+                )
                 SELECT
-                    c.id,
-                    c.document_id,
-                    c.chunk_text,
-                    c.contextualized_text,
-                    c.chunk_metadata,
-                    c.chunk_index,
-                    d.filename,
-                    d.document_uuid,
-                    1 - (c.embedding <=> $1::vector) as similarity
-                FROM knowledge_base_chunks c
-                JOIN knowledge_base_documents d ON c.document_id = d.id
-                WHERE {where_clause}
-                ORDER BY c.embedding <=> $1::vector
+                    id,
+                    document_id,
+                    chunk_text,
+                    contextualized_text,
+                    chunk_metadata,
+                    chunk_index,
+                    filename,
+                    document_uuid,
+                    1 - distance as similarity
+                FROM scoped
+                ORDER BY distance
                 LIMIT $3
             """
 

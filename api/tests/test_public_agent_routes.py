@@ -30,6 +30,17 @@ def outbound_configuration_is_ready():
         yield guard
 
 
+@pytest.fixture(autouse=True)
+def compliance_check():
+    """Allow calls unless a test sets another answer."""
+    check = AsyncMock(return_value=(True, "", ""))
+    with patch(
+        "api.routes.public_agent.validate_outbound_call_compliance",
+        new=check,
+    ):
+        yield check
+
+
 def _make_test_app() -> FastAPI:
     app = FastAPI()
     app.include_router(router)
@@ -824,3 +835,64 @@ def test_workflow_uuid_route_rejects_archived_workflows():
     assert response.status_code == 404
     assert response.json()["detail"] == "Workflow is not active"
     assert not mock_db.create_workflow_run.called
+
+
+@pytest.mark.parametrize(
+    ("code", "status_code"),
+    [
+        ("phone_suppressed_or_dnc", 403),
+        ("canadian_outbound_marketing_disabled", 403),
+        ("outside_jurisdictional_hours", 403),
+        ("unverified_recipient_timezone", 400),
+    ],
+)
+@pytest.mark.parametrize("use_draft", [False, True])
+@pytest.mark.asyncio
+async def test_public_agent_blocks_non_compliant_call_before_run_creation(
+    compliance_check, code, status_code, use_draft
+):
+    provider = _provider()
+    compliance_check.return_value = (False, code, "blocked")
+    target = ResolvedAgentTarget(
+        workflow=_active_workflow(),
+        organization_id=11,
+        identifier_type="workflow_uuid",
+        identifier_value="workflow-uuid-123",
+    )
+
+    with (
+        patch("api.routes.public_agent.db_client") as mock_db,
+        patch(
+            "api.routes.public_agent.get_telephony_provider_by_id",
+            new=AsyncMock(return_value=provider),
+        ),
+        patch("api.routes.public_agent.call_concurrency") as concurrency,
+    ):
+        mock_db.create_workflow_run = AsyncMock()
+        concurrency.acquire_org_slot = AsyncMock()
+
+        with pytest.raises(HTTPException) as excinfo:
+            await _execute_resolved_target(
+                target,
+                TriggerCallRequest(phone_number="+19055551234"),
+                use_draft=use_draft,
+                api_key_id=None,
+                api_key_created_by=None,
+            )
+
+    assert excinfo.value.status_code == status_code
+    assert excinfo.value.detail == code
+    assert compliance_check.await_args.kwargs == {
+        "organization_id": 11,
+        "phone_number": "+19055551234",
+        "call_type": "marketing",
+        "recipient_timezone": None,
+    }
+    mock_db.create_workflow_run.assert_not_awaited()
+    concurrency.acquire_org_slot.assert_not_awaited()
+    provider.initiate_call.assert_not_awaited()
+
+
+def test_trigger_request_rejects_unknown_call_type():
+    with pytest.raises(ValueError):
+        TriggerCallRequest(phone_number="+19055551234", call_type="friendly")

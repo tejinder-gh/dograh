@@ -29,6 +29,16 @@ from api.services.campaign.errors import (
 MODULE = "api.services.campaign.campaign_call_dispatcher"
 
 
+@pytest.fixture(autouse=True)
+def compliance_allows_calls():
+    """These tests are about dialing. test_compliance_controls.py covers the checks."""
+    with patch(
+        "api.services.compliance.calling_controls.validate_outbound_call_compliance",
+        new=AsyncMock(return_value=(True, "", "")),
+    ):
+        yield
+
+
 @pytest.fixture
 def setup_call():
     dispatcher = CampaignCallDispatcher()

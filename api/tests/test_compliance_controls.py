@@ -1,12 +1,14 @@
 import datetime
-from zoneinfo import ZoneInfo
-import pytest
 from unittest.mock import AsyncMock
+from zoneinfo import ZoneInfo
+
+import pytest
+
 from api.services.compliance.calling_controls import (
-    is_within_jurisdictional_hours,
-    is_phone_suppressed,
     detect_nanp_jurisdiction,
+    is_phone_suppressed,
     is_within_crtc_hours,
+    is_within_jurisdictional_hours,
     validate_outbound_call_compliance,
 )
 
@@ -74,8 +76,9 @@ async def test_is_phone_suppressed_fails_closed_on_database_error(monkeypatch):
 @pytest.mark.asyncio
 async def test_initiate_call_blocks_suppressed_phone(monkeypatch):
     """Verify that initiate_call raises 403 phone_suppressed_or_dnc when phone is suppressed."""
-    from api.routes.telephony import initiate_call, InitiateCallRequest
     from fastapi import HTTPException
+
+    from api.routes.telephony import InitiateCallRequest, initiate_call
 
     monkeypatch.setattr(
         "api.services.organization_preferences.get_organization_preferences",
@@ -107,8 +110,9 @@ async def test_initiate_call_blocks_suppressed_phone(monkeypatch):
 @pytest.mark.asyncio
 async def test_initiate_call_blocks_outside_jurisdictional_hours(monkeypatch):
     """Verify that initiate_call raises 403 outside_jurisdictional_hours when outside legal hours."""
-    from api.routes.telephony import initiate_call, InitiateCallRequest
     from fastapi import HTTPException
+
+    from api.routes.telephony import InitiateCallRequest, initiate_call
 
     monkeypatch.setattr(
         "api.services.organization_preferences.get_organization_preferences",
@@ -198,7 +202,7 @@ def test_crtc_calling_hours_boundaries():
 
 @pytest.mark.asyncio
 async def test_canadian_outbound_marketing_strictly_disabled(monkeypatch):
-    """Outbound telemarketing to Canadian destinations must be disabled pending National DNCL subscription."""
+    """AI-voice telemarketing to Canadian numbers needs prior express consent, which is not yet recorded."""
     from api.services.compliance import calling_controls
 
     monkeypatch.setattr(
@@ -423,6 +427,60 @@ async def test_canadian_opt_out_internal_suppression_enforced(monkeypatch):
     assert code == "phone_suppressed_or_dnc"
 
 
+@pytest.mark.asyncio
+async def test_canadian_marketing_block_does_not_point_to_dncl_as_the_way_out(
+    monkeypatch,
+):
+    """A DNCL subscription is not consent, so the reason must not suggest it unlocks calls."""
+    from api.services.compliance import calling_controls
+
+    monkeypatch.setattr(
+        calling_controls.db_client,
+        "execute_raw_query",
+        AsyncMock(return_value=[]),
+    )
+    allowed, code, reason = await validate_outbound_call_compliance(
+        organization_id=1,
+        phone_number="+19055551234",
+        call_type="marketing",
+        recipient_timezone="America/Toronto",
+    )
+    assert allowed is False
+    assert code == "canadian_outbound_marketing_disabled"
+    assert "express consent" in reason
+    assert "business numbers" in reason
+    assert "pending" not in reason
 
 
+@pytest.mark.parametrize(
+    "written",
+    ["+19055551234", "19055551234", "905-555-1234", "(905) 555-1234", "905.555.1234"],
+)
+def test_phone_match_key_ignores_formatting(written):
+    from api.services.compliance.calling_controls import _phone_match_key
 
+    assert _phone_match_key(written) == "9055551234"
+
+
+def test_phone_match_key_keeps_other_countries_distinct():
+    from api.services.compliance.calling_controls import _phone_match_key
+
+    assert _phone_match_key("+919876543210") == "919876543210"
+    assert _phone_match_key("sip:front-desk") == ""
+
+
+@pytest.mark.asyncio
+async def test_suppression_lookup_compares_digits(monkeypatch):
+    from api.services.compliance import calling_controls
+
+    query = AsyncMock(return_value=[{"id": "1", "status": "new", "tags": ["dnc"]}])
+    monkeypatch.setattr(calling_controls.db_client, "execute_raw_query", query)
+
+    assert await calling_controls.is_phone_suppressed(7, "+19055551234") is True
+    sql, params = query.await_args.args
+    assert params == {
+        "org_id": 7,
+        "phone": "+19055551234",
+        "phone_key": "9055551234",
+    }
+    assert "regexp_replace" in sql
